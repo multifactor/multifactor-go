@@ -1,0 +1,818 @@
+{
+  "version": 1,
+  "about": [
+    "The shared test cases of the Multifactor developer platform's cryptography: API keys, the app's secret, portals, sessions, the confirm call, and the webhook check.",
+    "All eight SDKs run this file unchanged. Its source is packages/shared/lib/crypto/platform/make-cases.ts; never edit it by hand.",
+    "Every binary value is base64url without padding, except: Parallax's keys and verifiers (grant_key, key, verifier) are lower-case hex, and a Standard Webhooks secret and signature are base64 with padding.",
+    "A case with `result` must give exactly that result, and every value in `steps` on the way. A case with `error` must be refused with that error; a refusal also carries `result` where something is still read from the input (a whole key's id).",
+    "Errors: unauthorized (the header does not parse), key_sent_whole (a whole key was sent), wrong_key (AES-GCM refused: a wrong key, a changed value or changed associated data), unknown_method (a locked value names a method this version does not know), malformed (a value not in its form), mismatch (a fingerprint, a code or a signature does not match), secret_replaced (a start named a replaced version), too_old (a webhook's timestamp more than five minutes away).",
+    "HKDF is RFC 5869. Where no salt is given, the salt is empty (the same as HashLen zero bytes). HKDF lengths: 32 bytes, except session_code_key, which is 48.",
+    "A locked value is {m, iv, ct}: m names the method (mf.v1.aes256gcm: AES-256-GCM, a 12-byte IV, ct the ciphertext followed by the 16-byte tag)."
+  ],
+  "labels": {
+    "appSecret": "multifactor.platform.v1 app-secret",
+    "pageHalf": "multifactor.platform.v1 page-half",
+    "apiHalf": "multifactor.platform.v1 api-half",
+    "shareLock": "multifactor.platform.v1 share-lock",
+    "sessionCode": "multifactor.platform.v1 session-code",
+    "startToken": "multifactor.platform.v1 start-token",
+    "session_code_first_line": "multifactor.session.v1",
+    "method": "mf.v1.aes256gcm",
+    "parallax_domain": "parallax-session-sync/v1",
+    "parallax_session_wrap_associated_data": "parallax-session-sync/v1:wrapped-grant:<session link id>"
+  },
+  "steps": {
+    "api_key": "key = 'mf_' + key_id + '.' + sent_half + '.' + kept_half (103 characters). The SDK sends only 'mf_' + key_id + '.' + sent_half, as 'Authorization: Bearer <that>'. sent_half_fingerprint = SHA-384(bytes of sent_half).",
+    "authorization": "Read 'Bearer mf_<key id>.<sent half>'. A third part after a second dot is a whole key: refuse it with key_sent_whole and read only the key id. Anything else that does not parse is unauthorized.",
+    "app_secret": "lock_key = HKDF-SHA-384(ikm = kept_half, salt = UTF-8 key_id, info = labels.appSecret, 32). associated_data = app_id + '\\n' + key_id. lock = AES-256-GCM(lock_key, iv, secret, associated_data).",
+    "portal": "page_half = HKDF-SHA-384(secret, salt = n, info = labels.pageHalf, 32); api_half likewise with labels.apiHalf. share_key = the grant's wrap key (parallax_link's wrap, of grant_key and grant_link_id). share_lock_key = HKDF-SHA-384(page_half || api_half, no salt, labels.shareLock, 32); share_lock = AES-256-GCM(share_lock_key, iv, share_key, no associated data). session_code_key = HKDF-SHA-384(page_half || api_half, no salt, labels.sessionCode, 48).",
+    "parallax_link": "Parallax's link format, kept as it is: salt = UTF-8 'parallax-session-sync/v1:link-salt:' + link_id; wrap = HKDF-SHA-256(key, salt, 'parallax-session-sync/v1:link-wrap', 32); auth = HKDF-SHA-256(key, salt, 'parallax-session-sync/v1:link-auth', 32); verifier = lower-case hex SHA-256(auth).",
+    "session_link": "link_wrap and link_auth are parallax_link's wrap and auth of the session's key and link id; verifier is parallax_link's. wrapped = AES-256-GCM(link_wrap, iv, share_key, associated_data = UTF-8 'parallax-session-sync/v1:wrapped-grant:' + link id).",
+    "session_code": "body_text = link.id, link.verifier, link.wrapped.m, link.wrapped.iv, link.wrapped.ct, mode, joined by '\\n'. body_hash = SHA-384(body_text). message = 'multifactor.session.v1', account, link.id, body_hash, at (decimal seconds), nonce, joined by '\\n'. mac = HMAC-SHA-384(code_key, message).",
+    "start_token": "start_token = HKDF-SHA-384(secret, salt = UTF-8 app_id, info = labels.startToken, 32). fingerprint = SHA-384(bytes of start_token). A start whose secret_version is not the current one is secret_replaced; a token whose fingerprint is not the current one's is mismatch (the API answers unauthorized).",
+    "envelope": "Opening a locked value checks its method first (unknown_method), then AES-GCM (wrong_key).",
+    "confirm": "app_value and receipt are 32 random bytes; each fingerprint is SHA-384(bytes). At confirm, our API checks each value against its fingerprint; a value not 32 bytes is malformed.",
+    "webhook": "Standard Webhooks 1.0.0: signature = 'v1,' + base64(HMAC-SHA-256(base64-decode(secret after 'whsec_'), id + '.' + timestamp + '.' + body)). Verify: |now - timestamp| <= 300 seconds, else too_old; then any one of the space-separated signatures made with any one secret, else mismatch.",
+    "encoding": "base64url without padding, strictly: refuse padding, '+', '/', and a final character whose unused bits are set."
+  },
+  "cases": {
+    "api_key": [
+      {
+        "name": "a key, what is sent, and its fingerprint",
+        "input": {
+          "key_id": "x6jwxqf3ej5y",
+          "sent_half": "86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg",
+          "kept_half": "kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8"
+        },
+        "steps": {
+          "key": "mf_x6jwxqf3ej5y.86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg.kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8",
+          "length": 103,
+          "sent_part": "mf_x6jwxqf3ej5y.86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg",
+          "authorization": "Bearer mf_x6jwxqf3ej5y.86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg"
+        },
+        "result": {
+          "sent_half_fingerprint": "YTerAOMCodpERe6M8M1SCiCEbkJujBhuIcC5LP9bHHP75SYBWz3PQsdEU6jzN8uz"
+        }
+      }
+    ],
+    "authorization": [
+      {
+        "name": "the sent part, as the SDK sends it",
+        "input": {
+          "header": "Bearer mf_x6jwxqf3ej5y.86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg"
+        },
+        "result": {
+          "key_id": "x6jwxqf3ej5y",
+          "sent_half": "86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg"
+        }
+      },
+      {
+        "name": "a whole key sent: refused, its id read, nothing else kept",
+        "input": {
+          "header": "Bearer mf_x6jwxqf3ej5y.86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg.kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8"
+        },
+        "error": "key_sent_whole",
+        "result": {
+          "key_id": "x6jwxqf3ej5y"
+        }
+      },
+      {
+        "name": "a whole key with something after it: still whole",
+        "input": {
+          "header": "Bearer mf_x6jwxqf3ej5y.86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg.kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8.x"
+        },
+        "error": "key_sent_whole",
+        "result": {
+          "key_id": "x6jwxqf3ej5y"
+        }
+      },
+      {
+        "name": "no Bearer",
+        "input": {
+          "header": "mf_x6jwxqf3ej5y.86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg"
+        },
+        "error": "unauthorized"
+      },
+      {
+        "name": "lower-case bearer",
+        "input": {
+          "header": "bearer mf_x6jwxqf3ej5y.86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg"
+        },
+        "error": "unauthorized"
+      },
+      {
+        "name": "no sent half",
+        "input": {
+          "header": "Bearer mf_x6jwxqf3ej5y"
+        },
+        "error": "unauthorized"
+      },
+      {
+        "name": "an empty sent half",
+        "input": {
+          "header": "Bearer mf_x6jwxqf3ej5y."
+        },
+        "error": "unauthorized"
+      },
+      {
+        "name": "a sent half one character short",
+        "input": {
+          "header": "Bearer mf_x6jwxqf3ej5y.6wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg"
+        },
+        "error": "unauthorized"
+      },
+      {
+        "name": "a key id with a capital",
+        "input": {
+          "header": "Bearer mf_X6JWXQF3EJ5Y.86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg"
+        },
+        "error": "unauthorized"
+      },
+      {
+        "name": "the old mf_test_ form",
+        "input": {
+          "header": "Bearer mf_test_86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg"
+        },
+        "error": "unauthorized"
+      },
+      {
+        "name": "padding in the sent half",
+        "input": {
+          "header": "Bearer mf_x6jwxqf3ej5y.86wmaZVOJ76YOWTFIcDWhL3Ml3CZ4y2XrkjtuYhileg="
+        },
+        "error": "unauthorized"
+      }
+    ],
+    "app_secret": [
+      {
+        "name": "lock the app's secret to a key, and open it",
+        "input": {
+          "app_id": "app_7Hq2Lr9xKp4M",
+          "key_id": "x6jwxqf3ej5y",
+          "kept_half": "kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8",
+          "secret": "arWFfqq7A7KVn7BRTLP7Uoql53gD2KxahJc3JRQpQpM",
+          "iv": "KkjYX7AqF2EH3RDX"
+        },
+        "steps": {
+          "lock_key": "wpJupZsV1-uQe3kxb4-H5iV-h3oWiFQ0Vfc58xpQxX8",
+          "associated_data": "app_7Hq2Lr9xKp4M\nx6jwxqf3ej5y"
+        },
+        "result": {
+          "lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "KkjYX7AqF2EH3RDX",
+            "ct": "IOoelwfAzEpu0FlJ_u9iEvzWi54xUX5MgwTJxXb13BSuz_9gLbsPk6Ruv26PGdvH"
+          },
+          "opened": "arWFfqq7A7KVn7BRTLP7Uoql53gD2KxahJc3JRQpQpM"
+        }
+      },
+      {
+        "name": "the wrong kept half",
+        "input": {
+          "app_id": "app_7Hq2Lr9xKp4M",
+          "key_id": "x6jwxqf3ej5y",
+          "kept_half": "nPu8V4fCOJ3cYpJznV1yE9rJ6AICiWMY6J90UCsa7EI",
+          "lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "KkjYX7AqF2EH3RDX",
+            "ct": "IOoelwfAzEpu0FlJ_u9iEvzWi54xUX5MgwTJxXb13BSuz_9gLbsPk6Ruv26PGdvH"
+          }
+        },
+        "error": "wrong_key"
+      },
+      {
+        "name": "a changed associated datum: another app's id",
+        "input": {
+          "app_id": "app_Wn5cT8yJd3Fs",
+          "key_id": "x6jwxqf3ej5y",
+          "kept_half": "kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8",
+          "lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "KkjYX7AqF2EH3RDX",
+            "ct": "IOoelwfAzEpu0FlJ_u9iEvzWi54xUX5MgwTJxXb13BSuz_9gLbsPk6Ruv26PGdvH"
+          }
+        },
+        "error": "wrong_key"
+      },
+      {
+        "name": "a changed associated datum: another key's id",
+        "input": {
+          "app_id": "app_7Hq2Lr9xKp4M",
+          "key_id": "uxftu6dgxnot",
+          "kept_half": "kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8",
+          "lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "KkjYX7AqF2EH3RDX",
+            "ct": "IOoelwfAzEpu0FlJ_u9iEvzWi54xUX5MgwTJxXb13BSuz_9gLbsPk6Ruv26PGdvH"
+          }
+        },
+        "error": "wrong_key"
+      }
+    ],
+    "portal": [
+      {
+        "name": "a portal's halves, the share's key, and its lock",
+        "input": {
+          "secret": "arWFfqq7A7KVn7BRTLP7Uoql53gD2KxahJc3JRQpQpM",
+          "n": "g3lZh8xsGn3Ao4WL7Bbu5hE-msAutn-arlKWupPwRlY",
+          "grant_key": "72889a8a914ecab1a99fdf8e20e1c5a3b993599551246a6f5355fde7c58e5904",
+          "grant_link_id": "2wl7fkksunb2xkuc",
+          "iv": "vElZczIXtN9T5vGa"
+        },
+        "steps": {
+          "page_half": "9bn6mONEXZ2u86ekoEWcuO8IW4HmXsIetIlAe0eBXt4",
+          "api_half": "uS_5E8X_9j6LePEVd55FQi_u8QaEJvP4DxHu_sLl_u4",
+          "share_key": "dTB-ufG2E_SG8AiyP1EdGAyCI-eX3KDq-Shm3d-bUmU",
+          "share_lock_key": "Vndd8IQTBJ7V8x9xaiV92biosAe3rhHOriAAV3YGPNw",
+          "session_code_key": "J1ABUX0KAkiPXiQ6YOpngqZIQiBQN0kjyOruvOI_NmclIcQ6JYGiXaoWIC4s0a47"
+        },
+        "result": {
+          "share_lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "vElZczIXtN9T5vGa",
+            "ct": "YCWarqO80nhnmDpXUsigCxOrnnFynacRH3OCRWQ23PCjzJ2gRInLiwk0Bje6xTz4"
+          },
+          "opened": "dTB-ufG2E_SG8AiyP1EdGAyCI-eX3KDq-Shm3d-bUmU"
+        }
+      },
+      {
+        "name": "a wrong page half",
+        "input": {
+          "page_half": "bh1MVyKLlLjkS9KbPWC9TjPmysoKmCaJ-f4ysCP5_4s",
+          "api_half": "uS_5E8X_9j6LePEVd55FQi_u8QaEJvP4DxHu_sLl_u4",
+          "share_lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "vElZczIXtN9T5vGa",
+            "ct": "YCWarqO80nhnmDpXUsigCxOrnnFynacRH3OCRWQ23PCjzJ2gRInLiwk0Bje6xTz4"
+          }
+        },
+        "error": "wrong_key"
+      },
+      {
+        "name": "a wrong api half",
+        "input": {
+          "page_half": "9bn6mONEXZ2u86ekoEWcuO8IW4HmXsIetIlAe0eBXt4",
+          "api_half": "bh1MVyKLlLjkS9KbPWC9TjPmysoKmCaJ-f4ysCP5_4s",
+          "share_lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "vElZczIXtN9T5vGa",
+            "ct": "YCWarqO80nhnmDpXUsigCxOrnnFynacRH3OCRWQ23PCjzJ2gRInLiwk0Bje6xTz4"
+          }
+        },
+        "error": "wrong_key"
+      },
+      {
+        "name": "the halves swapped",
+        "input": {
+          "page_half": "uS_5E8X_9j6LePEVd55FQi_u8QaEJvP4DxHu_sLl_u4",
+          "api_half": "9bn6mONEXZ2u86ekoEWcuO8IW4HmXsIetIlAe0eBXt4",
+          "share_lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "vElZczIXtN9T5vGa",
+            "ct": "YCWarqO80nhnmDpXUsigCxOrnnFynacRH3OCRWQ23PCjzJ2gRInLiwk0Bje6xTz4"
+          }
+        },
+        "error": "wrong_key"
+      },
+      {
+        "name": "another portal's n gives other halves, which do not open it",
+        "input": {
+          "secret": "arWFfqq7A7KVn7BRTLP7Uoql53gD2KxahJc3JRQpQpM",
+          "n": "l2BhwZ7cjpwTqSIDoveisxTwB-QFAxcm00RalCQamrg",
+          "share_lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "vElZczIXtN9T5vGa",
+            "ct": "YCWarqO80nhnmDpXUsigCxOrnnFynacRH3OCRWQ23PCjzJ2gRInLiwk0Bje6xTz4"
+          }
+        },
+        "error": "wrong_key"
+      }
+    ],
+    "parallax_link": [
+      {
+        "name": "a link's subkeys and verifier, as Parallax derives them (the grant's)",
+        "input": {
+          "key": "72889a8a914ecab1a99fdf8e20e1c5a3b993599551246a6f5355fde7c58e5904",
+          "link_id": "2wl7fkksunb2xkuc"
+        },
+        "steps": {
+          "salt": "parallax-session-sync/v1:link-salt:2wl7fkksunb2xkuc",
+          "wrap": "dTB-ufG2E_SG8AiyP1EdGAyCI-eX3KDq-Shm3d-bUmU",
+          "auth": "COV-kZi73e1MftTD0Wi_okRWvi7sKmdIgF13Q-8tKCo"
+        },
+        "result": {
+          "verifier": "aab9cbc3360c26a6bea8639990498081f798cd721ef4d9ad03acd1313bd7feb2"
+        }
+      }
+    ],
+    "session_link": [
+      {
+        "name": "a session link from the share's key",
+        "input": {
+          "share_key": "dTB-ufG2E_SG8AiyP1EdGAyCI-eX3KDq-Shm3d-bUmU",
+          "link_id": "3t4svosugjq3feuc",
+          "key": "3a87e782b05ee4b772baf9bc2ea8b0a4cdbf0015c5a6c58979a238c91fe3dc3e",
+          "iv": "DlsCYVXfra5n4RYv"
+        },
+        "steps": {
+          "link_wrap": "bIbEcL0207lACjHIY6Yrn6LhhQPK-SoC__LieLnzlW4",
+          "link_auth": "9DIEC9ve_IC-WtMQ_85q1TOrOlkhIo4yZURp03U2Ue4",
+          "associated_data": "parallax-session-sync/v1:wrapped-grant:3t4svosugjq3feuc"
+        },
+        "result": {
+          "id": "3t4svosugjq3feuc",
+          "key": "3a87e782b05ee4b772baf9bc2ea8b0a4cdbf0015c5a6c58979a238c91fe3dc3e",
+          "verifier": "bae1ff17ede617441b2587e5462b03c094debac7b799c6a381eefe80732ab6d3",
+          "wrapped": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "DlsCYVXfra5n4RYv",
+            "ct": "jNodJWhAjDX8_ZnOn6QRs9uAJ7gp-GtKpGJlCVuGCa_2Y8MRB5Bbwr5tysMkv63v"
+          }
+        }
+      },
+      {
+        "name": "a wrapped copy moved to another link id does not open",
+        "input": {
+          "link_id": "tnnyzv4cvaae4tw6",
+          "key": "3a87e782b05ee4b772baf9bc2ea8b0a4cdbf0015c5a6c58979a238c91fe3dc3e",
+          "wrapped": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "DlsCYVXfra5n4RYv",
+            "ct": "jNodJWhAjDX8_ZnOn6QRs9uAJ7gp-GtKpGJlCVuGCa_2Y8MRB5Bbwr5tysMkv63v"
+          }
+        },
+        "error": "wrong_key"
+      }
+    ],
+    "session_code": [
+      {
+        "name": "the keyed code for a start",
+        "input": {
+          "code_key": "J1ABUX0KAkiPXiQ6YOpngqZIQiBQN0kjyOruvOI_NmclIcQ6JYGiXaoWIC4s0a47",
+          "account": "acc_Q3mZ8vT1sB6n",
+          "link": {
+            "id": "3t4svosugjq3feuc",
+            "verifier": "bae1ff17ede617441b2587e5462b03c094debac7b799c6a381eefe80732ab6d3",
+            "wrapped": {
+              "m": "mf.v1.aes256gcm",
+              "iv": "DlsCYVXfra5n4RYv",
+              "ct": "jNodJWhAjDX8_ZnOn6QRs9uAJ7gp-GtKpGJlCVuGCa_2Y8MRB5Bbwr5tysMkv63v"
+            }
+          },
+          "mode": "browser",
+          "at": 1797465600,
+          "nonce": "pimPQ8GORtM-JLN-N1RQdA"
+        },
+        "steps": {
+          "body_text": "3t4svosugjq3feuc\nbae1ff17ede617441b2587e5462b03c094debac7b799c6a381eefe80732ab6d3\nmf.v1.aes256gcm\nDlsCYVXfra5n4RYv\njNodJWhAjDX8_ZnOn6QRs9uAJ7gp-GtKpGJlCVuGCa_2Y8MRB5Bbwr5tysMkv63v\nbrowser",
+          "body_hash": "bEdwKoH7sNATy9s9KytkZv7IejkxtJA0I2yWqcAw1qYEqoVixhsBs6rTrUQo-qox",
+          "message": "multifactor.session.v1\nacc_Q3mZ8vT1sB6n\n3t4svosugjq3feuc\nbEdwKoH7sNATy9s9KytkZv7IejkxtJA0I2yWqcAw1qYEqoVixhsBs6rTrUQo-qox\n1797465600\npimPQ8GORtM-JLN-N1RQdA"
+        },
+        "result": {
+          "at": 1797465600,
+          "nonce": "pimPQ8GORtM-JLN-N1RQdA",
+          "mac": "_vJuJ-3sc1ukvwlL7mLhmATa35Rfxtaa_Qt8S70kYuOgJ5-u7n85gfC8LR6tTz0I"
+        }
+      },
+      {
+        "name": "a code key from a wrong half",
+        "input": {
+          "code_key": "PbiUSmZCzIoyPZHCT1fyVjGpeGmehBnk6Uj-L3sJR_wX4dmBhLCqvUhzEsVGzg6t",
+          "account": "acc_Q3mZ8vT1sB6n",
+          "link": {
+            "id": "3t4svosugjq3feuc",
+            "verifier": "bae1ff17ede617441b2587e5462b03c094debac7b799c6a381eefe80732ab6d3",
+            "wrapped": {
+              "m": "mf.v1.aes256gcm",
+              "iv": "DlsCYVXfra5n4RYv",
+              "ct": "jNodJWhAjDX8_ZnOn6QRs9uAJ7gp-GtKpGJlCVuGCa_2Y8MRB5Bbwr5tysMkv63v"
+            }
+          },
+          "mode": "browser",
+          "at": 1797465600,
+          "nonce": "pimPQ8GORtM-JLN-N1RQdA",
+          "mac": "_vJuJ-3sc1ukvwlL7mLhmATa35Rfxtaa_Qt8S70kYuOgJ5-u7n85gfC8LR6tTz0I"
+        },
+        "error": "mismatch"
+      },
+      {
+        "name": "another account",
+        "input": {
+          "code_key": "J1ABUX0KAkiPXiQ6YOpngqZIQiBQN0kjyOruvOI_NmclIcQ6JYGiXaoWIC4s0a47",
+          "account": "acc_Zz9Yx8Wv7Ut6",
+          "link": {
+            "id": "3t4svosugjq3feuc",
+            "verifier": "bae1ff17ede617441b2587e5462b03c094debac7b799c6a381eefe80732ab6d3",
+            "wrapped": {
+              "m": "mf.v1.aes256gcm",
+              "iv": "DlsCYVXfra5n4RYv",
+              "ct": "jNodJWhAjDX8_ZnOn6QRs9uAJ7gp-GtKpGJlCVuGCa_2Y8MRB5Bbwr5tysMkv63v"
+            }
+          },
+          "mode": "browser",
+          "at": 1797465600,
+          "nonce": "pimPQ8GORtM-JLN-N1RQdA",
+          "mac": "_vJuJ-3sc1ukvwlL7mLhmATa35Rfxtaa_Qt8S70kYuOgJ5-u7n85gfC8LR6tTz0I"
+        },
+        "error": "mismatch"
+      },
+      {
+        "name": "a changed body: another verifier",
+        "input": {
+          "code_key": "J1ABUX0KAkiPXiQ6YOpngqZIQiBQN0kjyOruvOI_NmclIcQ6JYGiXaoWIC4s0a47",
+          "account": "acc_Q3mZ8vT1sB6n",
+          "link": {
+            "id": "3t4svosugjq3feuc",
+            "verifier": "d118be8426f2c124f5fbc131fd3eb992695b0a13bb866b3f684544c031bf8ce7",
+            "wrapped": {
+              "m": "mf.v1.aes256gcm",
+              "iv": "DlsCYVXfra5n4RYv",
+              "ct": "jNodJWhAjDX8_ZnOn6QRs9uAJ7gp-GtKpGJlCVuGCa_2Y8MRB5Bbwr5tysMkv63v"
+            }
+          },
+          "mode": "browser",
+          "at": 1797465600,
+          "nonce": "pimPQ8GORtM-JLN-N1RQdA",
+          "mac": "_vJuJ-3sc1ukvwlL7mLhmATa35Rfxtaa_Qt8S70kYuOgJ5-u7n85gfC8LR6tTz0I"
+        },
+        "error": "mismatch"
+      },
+      {
+        "name": "a changed body: header mode",
+        "input": {
+          "code_key": "J1ABUX0KAkiPXiQ6YOpngqZIQiBQN0kjyOruvOI_NmclIcQ6JYGiXaoWIC4s0a47",
+          "account": "acc_Q3mZ8vT1sB6n",
+          "link": {
+            "id": "3t4svosugjq3feuc",
+            "verifier": "bae1ff17ede617441b2587e5462b03c094debac7b799c6a381eefe80732ab6d3",
+            "wrapped": {
+              "m": "mf.v1.aes256gcm",
+              "iv": "DlsCYVXfra5n4RYv",
+              "ct": "jNodJWhAjDX8_ZnOn6QRs9uAJ7gp-GtKpGJlCVuGCa_2Y8MRB5Bbwr5tysMkv63v"
+            }
+          },
+          "mode": "header",
+          "at": 1797465600,
+          "nonce": "pimPQ8GORtM-JLN-N1RQdA",
+          "mac": "_vJuJ-3sc1ukvwlL7mLhmATa35Rfxtaa_Qt8S70kYuOgJ5-u7n85gfC8LR6tTz0I"
+        },
+        "error": "mismatch"
+      }
+    ],
+    "start_token": [
+      {
+        "name": "version 1's start token, and what our API keeps",
+        "input": {
+          "secret": "arWFfqq7A7KVn7BRTLP7Uoql53gD2KxahJc3JRQpQpM",
+          "app_id": "app_7Hq2Lr9xKp4M"
+        },
+        "result": {
+          "start_token": "JK44ceCoQzxwDihNj7RnMsYmQGRHxXCYCEILmyP38XY",
+          "fingerprint": "BnkgsrJyOXbKirEc7E1I7s8EVwC3qiWysiU8fGzaoWxMd-ubSGURkHci_XiFQxXH"
+        }
+      },
+      {
+        "name": "version 2's start token, and what our API keeps",
+        "input": {
+          "secret": "lQzZJ3kPTEkg8lojEc-1DOlp3i7WyBbNJL7HPG4779U",
+          "app_id": "app_7Hq2Lr9xKp4M"
+        },
+        "result": {
+          "start_token": "95_qplFRfDllVDOQ942YRzqvPKPfS3lhI9073nNMSWw",
+          "fingerprint": "sYbqpQLdT6U9CfM_G0WV19JMF9OkTz8pzzCz9ImdovWbLxzSuii-csxNC1aAEQcK"
+        }
+      },
+      {
+        "name": "a start with the current version",
+        "input": {
+          "current_version": 2,
+          "current_fingerprint": "sYbqpQLdT6U9CfM_G0WV19JMF9OkTz8pzzCz9ImdovWbLxzSuii-csxNC1aAEQcK",
+          "secret_version": 2,
+          "start_token": "95_qplFRfDllVDOQ942YRzqvPKPfS3lhI9073nNMSWw"
+        },
+        "result": {
+          "accepted": true
+        }
+      },
+      {
+        "name": "a start that names a replaced version",
+        "input": {
+          "current_version": 2,
+          "current_fingerprint": "sYbqpQLdT6U9CfM_G0WV19JMF9OkTz8pzzCz9ImdovWbLxzSuii-csxNC1aAEQcK",
+          "secret_version": 1,
+          "start_token": "JK44ceCoQzxwDihNj7RnMsYmQGRHxXCYCEILmyP38XY"
+        },
+        "error": "secret_replaced"
+      },
+      {
+        "name": "a replaced version's token sent as the current version",
+        "input": {
+          "current_version": 2,
+          "current_fingerprint": "sYbqpQLdT6U9CfM_G0WV19JMF9OkTz8pzzCz9ImdovWbLxzSuii-csxNC1aAEQcK",
+          "secret_version": 2,
+          "start_token": "JK44ceCoQzxwDihNj7RnMsYmQGRHxXCYCEILmyP38XY"
+        },
+        "error": "mismatch"
+      },
+      {
+        "name": "another app's token for the same secret",
+        "input": {
+          "secret": "lQzZJ3kPTEkg8lojEc-1DOlp3i7WyBbNJL7HPG4779U",
+          "app_id": "app_Wn5cT8yJd3Fs",
+          "current_fingerprint": "sYbqpQLdT6U9CfM_G0WV19JMF9OkTz8pzzCz9ImdovWbLxzSuii-csxNC1aAEQcK"
+        },
+        "error": "mismatch"
+      }
+    ],
+    "envelope": [
+      {
+        "name": "an unknown method is refused before anything else",
+        "input": {
+          "app_id": "app_7Hq2Lr9xKp4M",
+          "key_id": "x6jwxqf3ej5y",
+          "kept_half": "kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8",
+          "lock": {
+            "m": "mf.v2.unknown",
+            "iv": "KkjYX7AqF2EH3RDX",
+            "ct": "IOoelwfAzEpu0FlJ_u9iEvzWi54xUX5MgwTJxXb13BSuz_9gLbsPk6Ruv26PGdvH"
+          }
+        },
+        "error": "unknown_method"
+      },
+      {
+        "name": "an unknown method is refused even with a changed ciphertext",
+        "input": {
+          "app_id": "app_7Hq2Lr9xKp4M",
+          "key_id": "x6jwxqf3ej5y",
+          "kept_half": "kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8",
+          "lock": {
+            "m": "mf.v2.unknown",
+            "iv": "KkjYX7AqF2EH3RDX",
+            "ct": "AOoelwfAzEpu0FlJ_u9iEvzWi54xUX5MgwTJxXb13BSuz_9gLbsPk6Ruv26PGdvH"
+          }
+        },
+        "error": "unknown_method"
+      },
+      {
+        "name": "a changed ciphertext",
+        "input": {
+          "app_id": "app_7Hq2Lr9xKp4M",
+          "key_id": "x6jwxqf3ej5y",
+          "kept_half": "kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8",
+          "lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "KkjYX7AqF2EH3RDX",
+            "ct": "AOoelwfAzEpu0FlJ_u9iEvzWi54xUX5MgwTJxXb13BSuz_9gLbsPk6Ruv26PGdvH"
+          }
+        },
+        "error": "wrong_key"
+      },
+      {
+        "name": "a changed IV",
+        "input": {
+          "app_id": "app_7Hq2Lr9xKp4M",
+          "key_id": "x6jwxqf3ej5y",
+          "kept_half": "kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8",
+          "lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "AkjYX7AqF2EH3RDX",
+            "ct": "IOoelwfAzEpu0FlJ_u9iEvzWi54xUX5MgwTJxXb13BSuz_9gLbsPk6Ruv26PGdvH"
+          }
+        },
+        "error": "wrong_key"
+      },
+      {
+        "name": "a cut tag",
+        "input": {
+          "app_id": "app_7Hq2Lr9xKp4M",
+          "key_id": "x6jwxqf3ej5y",
+          "kept_half": "kZfi2Z2u8EV8r7morWXBIc-7GIxZWNhNP5io3jO9NV8",
+          "lock": {
+            "m": "mf.v1.aes256gcm",
+            "iv": "KkjYX7AqF2EH3RDX",
+            "ct": "IOoelwfAzEpu0FlJ_u9i"
+          }
+        },
+        "error": "malformed"
+      }
+    ],
+    "confirm": [
+      {
+        "name": "the app's one-time value and its fingerprint, as the portal sends it",
+        "input": {
+          "app_value": "zJ3BoGZXmoylWp4PctlhNb68V9d3N9EjdNd4VUrD5Vs"
+        },
+        "result": {
+          "app_value_fingerprint": "mBcMI2HkbEKNKgwqnpmyvodRleOs29FNGamPwExXBcqAX8iAMh3r5JaA6Ef-94yc"
+        }
+      },
+      {
+        "name": "the receipt and its fingerprint, as the window sends it at Share",
+        "input": {
+          "receipt": "NjTT6VZ32NM0XEV2OtIKBJOecDyZkUp4Z3xwfzMqLRw"
+        },
+        "result": {
+          "receipt_fingerprint": "A8E8FXWChM_pQwLAlzVk9JJKy4gvqM1a7kag6UhlnSWkDRKGpksmC2cRURiQGeZB"
+        }
+      },
+      {
+        "name": "the right one-time value at confirm",
+        "input": {
+          "app_value": "zJ3BoGZXmoylWp4PctlhNb68V9d3N9EjdNd4VUrD5Vs",
+          "app_value_fingerprint": "mBcMI2HkbEKNKgwqnpmyvodRleOs29FNGamPwExXBcqAX8iAMh3r5JaA6Ef-94yc"
+        },
+        "result": {
+          "confirmed": true
+        }
+      },
+      {
+        "name": "a wrong one-time value at confirm",
+        "input": {
+          "app_value": "xglTtMoGnLTyRlscO8YR1u54XEy1hY8i3MONma6d9_A",
+          "app_value_fingerprint": "mBcMI2HkbEKNKgwqnpmyvodRleOs29FNGamPwExXBcqAX8iAMh3r5JaA6Ef-94yc"
+        },
+        "error": "mismatch"
+      },
+      {
+        "name": "a wrong receipt at confirm",
+        "input": {
+          "receipt": "xglTtMoGnLTyRlscO8YR1u54XEy1hY8i3MONma6d9_A",
+          "receipt_fingerprint": "A8E8FXWChM_pQwLAlzVk9JJKy4gvqM1a7kag6UhlnSWkDRKGpksmC2cRURiQGeZB"
+        },
+        "error": "mismatch"
+      },
+      {
+        "name": "a receipt that is not 32 bytes",
+        "input": {
+          "receipt": "NjTT6VZ32NM0XEV2OtIKBJ"
+        },
+        "error": "malformed"
+      }
+    ],
+    "webhook": [
+      {
+        "name": "sign a delivery",
+        "input": {
+          "secret": "whsec_ey53r7wEjysdxcl0B9vTqR4eqrzBEYKkeBYvuZcCuU8=",
+          "id": "evt_Hk3mN8pQ2rT5",
+          "timestamp": 1797465600,
+          "body": "{\"id\":\"evt_Hk3mN8pQ2rT5\",\"event\":\"account.connected\",\"at\":\"2026-12-15T00:00:00Z\",\"account\":\"acc_Q3mZ8vT1sB6n\"}"
+        },
+        "steps": {
+          "signed": "evt_Hk3mN8pQ2rT5.1797465600.{\"id\":\"evt_Hk3mN8pQ2rT5\",\"event\":\"account.connected\",\"at\":\"2026-12-15T00:00:00Z\",\"account\":\"acc_Q3mZ8vT1sB6n\"}"
+        },
+        "result": {
+          "signature": "v1,dnqsST7xRsEuFhLpn/PFBRZTdaC7b2OV2gcE8ysffLg="
+        }
+      },
+      {
+        "name": "verify it ten seconds later",
+        "input": {
+          "secrets": [
+            "whsec_ey53r7wEjysdxcl0B9vTqR4eqrzBEYKkeBYvuZcCuU8="
+          ],
+          "id": "evt_Hk3mN8pQ2rT5",
+          "timestamp": "1797465600",
+          "signature": "v1,dnqsST7xRsEuFhLpn/PFBRZTdaC7b2OV2gcE8ysffLg=",
+          "body": "{\"id\":\"evt_Hk3mN8pQ2rT5\",\"event\":\"account.connected\",\"at\":\"2026-12-15T00:00:00Z\",\"account\":\"acc_Q3mZ8vT1sB6n\"}",
+          "now": 1797465610
+        },
+        "result": {
+          "verified": true
+        }
+      },
+      {
+        "name": "exactly five minutes old is still accepted",
+        "input": {
+          "secrets": [
+            "whsec_ey53r7wEjysdxcl0B9vTqR4eqrzBEYKkeBYvuZcCuU8="
+          ],
+          "id": "evt_Hk3mN8pQ2rT5",
+          "timestamp": "1797465600",
+          "signature": "v1,dnqsST7xRsEuFhLpn/PFBRZTdaC7b2OV2gcE8ysffLg=",
+          "body": "{\"id\":\"evt_Hk3mN8pQ2rT5\",\"event\":\"account.connected\",\"at\":\"2026-12-15T00:00:00Z\",\"account\":\"acc_Q3mZ8vT1sB6n\"}",
+          "now": 1797465900
+        },
+        "result": {
+          "verified": true
+        }
+      },
+      {
+        "name": "older than five minutes is refused",
+        "input": {
+          "secrets": [
+            "whsec_ey53r7wEjysdxcl0B9vTqR4eqrzBEYKkeBYvuZcCuU8="
+          ],
+          "id": "evt_Hk3mN8pQ2rT5",
+          "timestamp": "1797465600",
+          "signature": "v1,dnqsST7xRsEuFhLpn/PFBRZTdaC7b2OV2gcE8ysffLg=",
+          "body": "{\"id\":\"evt_Hk3mN8pQ2rT5\",\"event\":\"account.connected\",\"at\":\"2026-12-15T00:00:00Z\",\"account\":\"acc_Q3mZ8vT1sB6n\"}",
+          "now": 1797465901
+        },
+        "error": "too_old"
+      },
+      {
+        "name": "more than five minutes ahead is refused",
+        "input": {
+          "secrets": [
+            "whsec_ey53r7wEjysdxcl0B9vTqR4eqrzBEYKkeBYvuZcCuU8="
+          ],
+          "id": "evt_Hk3mN8pQ2rT5",
+          "timestamp": "1797465600",
+          "signature": "v1,dnqsST7xRsEuFhLpn/PFBRZTdaC7b2OV2gcE8ysffLg=",
+          "body": "{\"id\":\"evt_Hk3mN8pQ2rT5\",\"event\":\"account.connected\",\"at\":\"2026-12-15T00:00:00Z\",\"account\":\"acc_Q3mZ8vT1sB6n\"}",
+          "now": 1797465299
+        },
+        "error": "too_old"
+      },
+      {
+        "name": "a changed body is refused",
+        "input": {
+          "secrets": [
+            "whsec_ey53r7wEjysdxcl0B9vTqR4eqrzBEYKkeBYvuZcCuU8="
+          ],
+          "id": "evt_Hk3mN8pQ2rT5",
+          "timestamp": "1797465600",
+          "signature": "v1,dnqsST7xRsEuFhLpn/PFBRZTdaC7b2OV2gcE8ysffLg=",
+          "body": "{\"id\":\"evt_Hk3mN8pQ2rT5\",\"event\":\"account.disconnected\",\"at\":\"2026-12-15T00:00:00Z\",\"account\":\"acc_Q3mZ8vT1sB6n\"}",
+          "now": 1797465610
+        },
+        "error": "mismatch"
+      },
+      {
+        "name": "after a roll: two signatures, the new one first; a server with only the old secret still verifies",
+        "input": {
+          "secrets": [
+            "whsec_Y+W25HG4iRqvsDCqTWl/1UVsfsmRrTM/DNdISS9oJv8="
+          ],
+          "id": "evt_Hk3mN8pQ2rT5",
+          "timestamp": "1797465600",
+          "signature": "v1,dnqsST7xRsEuFhLpn/PFBRZTdaC7b2OV2gcE8ysffLg= v1,06f2ul4C5it8wS+1N0stE42rgaih2P6pIqAtMaV7ACI=",
+          "body": "{\"id\":\"evt_Hk3mN8pQ2rT5\",\"event\":\"account.connected\",\"at\":\"2026-12-15T00:00:00Z\",\"account\":\"acc_Q3mZ8vT1sB6n\"}",
+          "now": 1797465610
+        },
+        "result": {
+          "verified": true
+        }
+      },
+      {
+        "name": "the wrong secret is refused",
+        "input": {
+          "secrets": [
+            "whsec_Y+W25HG4iRqvsDCqTWl/1UVsfsmRrTM/DNdISS9oJv8="
+          ],
+          "id": "evt_Hk3mN8pQ2rT5",
+          "timestamp": "1797465600",
+          "signature": "v1,dnqsST7xRsEuFhLpn/PFBRZTdaC7b2OV2gcE8ysffLg=",
+          "body": "{\"id\":\"evt_Hk3mN8pQ2rT5\",\"event\":\"account.connected\",\"at\":\"2026-12-15T00:00:00Z\",\"account\":\"acc_Q3mZ8vT1sB6n\"}",
+          "now": 1797465610
+        },
+        "error": "mismatch"
+      }
+    ],
+    "encoding": [
+      {
+        "name": "32 bytes",
+        "input": {
+          "text": "5njfdM56P-UKdOTMI7ezLAZbyExVs2BHMPVqAb4nU5s"
+        },
+        "result": "e678df74ce7a3fe50a74e4cc23b7b32c065bc84c55b3604730f56a01be27539b"
+      },
+      {
+        "name": "- and _ are base64url's",
+        "input": {
+          "text": "-_-_"
+        },
+        "result": "fbffbf"
+      },
+      {
+        "name": "standard base64's + and / are refused",
+        "input": {
+          "text": "+/+/"
+        },
+        "error": "malformed"
+      },
+      {
+        "name": "padding is refused",
+        "input": {
+          "text": "5njfdM56P-UKdOTMI7ezLAZbyExVs2BHMPVqAb4nU5s="
+        },
+        "error": "malformed"
+      },
+      {
+        "name": "a second spelling (unused bits set) is refused",
+        "input": {
+          "text": "5njfdM56P-UKdOTMI7ezLAZbyExVs2BHMPVqAb4nU5B"
+        },
+        "error": "malformed"
+      },
+      {
+        "name": "white space is refused",
+        "input": {
+          "text": " 5njfdM56P-UKdOTMI7ezLAZbyExVs2BHMPVqAb4nU5s"
+        },
+        "error": "malformed"
+      }
+    ]
+  }
+}
