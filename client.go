@@ -128,11 +128,17 @@ func errorFromResponse(status int, body []byte, retryAfter string) *Error {
 			return out
 		}
 	}
+	code, docs := "http_"+strconv.Itoa(status), errorsPage
+	if status == http.StatusTooManyRequests {
+		// One IP address that calls too often is refused before the API, which
+		// can then add no code.
+		code, docs = "rate_limited", errorsPage+"#rate_limited"
+	}
 	return &Error{
 		Status:     status,
-		Code:       "http_" + strconv.Itoa(status),
+		Code:       code,
 		Message:    fmt.Sprintf("The API answered %d without an error of its own.", status),
-		DocsURL:    errorsPage,
+		DocsURL:    docs,
 		RetryAfter: wait,
 	}
 }

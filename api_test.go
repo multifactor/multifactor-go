@@ -266,6 +266,20 @@ func TestAKeyOurAPINeverMadeIsUnauthorized(t *testing.T) {
 	}
 }
 
+func TestACallThatCloudflareRefusesForItsIPAddressIsRateLimitedToo(t *testing.T) {
+	_, key := stack(t)
+	address := need(t, "MULTIFACTOR_TEST_LIMITED_URL")[0]
+	client, _ := recordedClient(t, key, WithBaseURL(address))
+	_, err := client.Services.List(context.Background(), nil)
+	var refusal *Error
+	if !errors.As(err, &refusal) || refusal.Status != 429 || refusal.Code != "rate_limited" || refusal.DocsURL != errorsPage+"#rate_limited" {
+		t.Fatalf("got %v", err)
+	}
+	if refusal.RetryAfter == nil || *refusal.RetryAfter != time.Minute {
+		t.Errorf("retry after %v", refusal.RetryAfter)
+	}
+}
+
 func TestAPortalIsMadeWithItsHalvesByTheSDKAlone(t *testing.T) {
 	_, key := stack(t)
 	client, r := recordedClient(t, key)
