@@ -3,7 +3,7 @@
 package multifactor
 
 // Version is the one version of all eight SDKs (sdks/VERSION).
-const Version = "1.0.2"
+const Version = "1.0.3"
 
 // Resources holds every call of the API, by resource. Client adds what the
 // SDK does by itself.
